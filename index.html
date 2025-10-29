@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Fox Platformer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(135deg, #1a0033 0%, #2d004d 50%, #1a0033 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            box-shadow: 0 0 40px rgba(255, 0, 255, 0.6), 0 0 80px rgba(0, 255, 255, 0.4);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(180deg, #0a0015 0%, #1a0033 50%, #0d001a 100%);
+        }
+
+        .hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ffff;
+            font-size: 24px;
+            text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff;
+            z-index: 10;
+        }
+
+        .score {
+            margin-bottom: 10px;
+        }
+
+        .menu {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .menu-title {
+            font-size: 64px;
+            color: #ff00ff;
+            text-shadow: 0 0 20px #ff00ff, 0 0 40px #ff00ff, 0 0 60px #ff00ff;
+            margin-bottom: 40px;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        .menu-button {
+            padding: 20px 60px;
+            font-size: 28px;
+            font-family: 'Courier New', monospace;
+            color: #000;
+            background: linear-gradient(135deg, #00ffff 0%, #ff00ff 100%);
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 0 20px rgba(255, 0, 255, 0.6);
+            transition: all 0.3s;
+            margin: 10px;
+        }
+
+        .menu-button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 30px rgba(255, 0, 255, 0.9);
+        }
+
+        .game-over-text {
+            font-size: 48px;
+            color: #ff0066;
+            text-shadow: 0 0 20px #ff0066;
+            margin-bottom: 20px;
+        }
+
+        .final-score {
+            font-size: 32px;
+            color: #00ffff;
+            text-shadow: 0 0 10px #00ffff;
+            margin-bottom: 30px;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div class="hud">
+            <div class="score">🪙 Tangalar: <span id="coins">0</span></div>
+            <div class="score">⭐ Ball: <span id="score">0</span></div>
+        </div>
+
+        <div id="startMenu" class="menu">
+            <div class="menu-title">NEON FOX</div>
+            <button class="menu-button" onclick="startGame()">Start Game</button>
+        </div>
+
+        <div id="gameOverMenu" class="menu hidden">
+            <div class="game-over-text">GAME OVER</div>
+            <div class="final-score">Yakuniy ball: <span id="finalScore">0</span></div>
+            <div class="final-score">Tangalar: <span id="finalCoins">0</span></div>
+            <button class="menu-button" onclick="restartGame()">Qayta o'ynash</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Audio kontekst
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playCoinSound() {
+            const osc = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            
+            osc.connect(gain);
+            gain.connect(audioContext.destination);
+            
+            osc.frequency.value = 800;
+            osc.type = 'sine';
+            
+            gain.gain.setValueAtTime(0.3, audioContext.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+            
+            osc.start(audioContext.currentTime);
+            osc.stop(audioContext.currentTime + 0.1);
+        }
+
+        function playJumpSound() {
+            const osc = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            
+            osc.connect(gain);
+            gain.connect(audioContext.destination);
+            
+            osc.frequency.setValueAtTime(300, audioContext.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(600, audioContext.currentTime + 0.1);
+            osc.type = 'square';
+            
+            gain.gain.setValueAtTime(0.2, audioContext.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+            
+            osc.start(audioContext.currentTime);
+            osc.stop(audioContext.currentTime + 0.1);
+        }
+
+        // O'yin o'zgaruvchilari
+        let gameRunning = false;
+        let score = 0;
+        let coins = 0;
+        let cameraX = 0;
+
+        // Yulduzlar
+        const stars = [];
+        for (let i = 0; i < 100; i++) {
+            stars.push({
+                x: Math.random() * 5000,
+                y: Math.random() * canvas.height,
+                size: Math.random() * 2 + 1,
+                speed: Math.random() * 0.5 + 0.2
+            });
+        }
+
+        // Player
+        const player = {
+            x: 100,
+            y: 400,
+            width: 30,
+            height: 40,
+            velocityX: 0,
+            velocityY: 0,
+            speed: 5,
+            jumpPower: 15,
+            grounded: false,
+            color: '#ff00ff'
+        };
+
+        // Klaviatura
+        const keys = {};
+        window.addEventListener('keydown', e => {
+            keys[e.key] = true;
+            if (e.key === 'ArrowUp' && player.grounded) {
+                player.velocityY = -player.jumpPower;
+                player.grounded = false;
+                playJumpSound();
+            }
+        });
+        window.addEventListener('keyup', e => keys[e.key] = false);
+
+        // Platformalar
+        const platforms = [
+            { x: 0, y: 550, width: 300, height: 50, moving: false },
+            { x: 350, y: 500, width: 200, height: 20, moving: false },
+            { x: 600, y: 450, width: 150, height: 20, moving: false },
+            { x: 800, y: 400, width: 200, height: 20, moving: true, minX: 800, maxX: 1000, speed: 2, direction: 1 },
+            { x: 1050, y: 350, width: 150, height: 20, moving: false },
+            { x: 1250, y: 300, width: 200, height: 20, moving: false },
+            { x: 1500, y: 400, width: 150, height: 20, moving: true, minX: 1500, maxX: 1700, speed: 3, direction: 1 },
+            { x: 1750, y: 350, width: 200, height: 20, moving: false },
+            { x: 2000, y: 450, width: 300, height: 20, moving: false },
+            { x: 2350, y: 380, width: 150, height: 20, moving: false },
+            { x: 2550, y: 320, width: 180, height: 20, moving: true, minX: 2550, maxX: 2750, speed: 2.5, direction: 1 },
+            { x: 2800, y: 400, width: 200, height: 20, moving: false },
+            { x: 3050, y: 480, width: 250, height: 20, moving: false },
+            { x: 3350, y: 420, width: 150, height: 20, moving: false },
+            { x: 3550, y: 350, width: 200, height: 20, moving: true, minX: 3550, maxX: 3750, speed: 2, direction: 1 },
+            { x: 3800, y: 500, width: 300, height: 20, moving: false }
+        ];
+
+        // Tangalar
+        const coinsArray = [
+            { x: 400, y: 450, collected: false },
+            { x: 650, y: 400, collected: false },
+            { x: 900, y: 350, collected: false },
+            { x: 1100, y: 300, collected: false },
+            { x: 1300, y: 250, collected: false },
+            { x: 1600, y: 350, collected: false },
+            { x: 1800, y: 300, collected: false },
+            { x: 2100, y: 400, collected: false },
+            { x: 2400, y: 330, collected: false },
+            { x: 2650, y: 270, collected: false },
+            { x: 2900, y: 350, collected: false },
+            { x: 3150, y: 430, collected: false },
+            { x: 3400, y: 370, collected: false },
+            { x: 3650, y: 300, collected: false },
+            { x: 3900, y: 450, collected: false }
+        ];
+
+        function startGame() {
+            document.getElementById('startMenu').classList.add('hidden');
+            gameRunning = true;
+            gameLoop();
+        }
+
+        function restartGame() {
+            document.getElementById('gameOverMenu').classList.add('hidden');
+            
+            // Reset
+            player.x = 100;
+            player.y = 400;
+            player.velocityX = 0;
+            player.velocityY = 0;
+            player.grounded = false;
+            cameraX = 0;
+            score = 0;
+            coins = 0;
+            
+            coinsArray.forEach(coin => coin.collected = false);
+            
+            updateHUD();
+            gameRunning = true;
+            gameLoop();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalCoins').textContent = coins;
+            document.getElementById('gameOverMenu').classList.remove('hidden');
+        }
+
+        function updateHUD() {
+            document.getElementById('coins').textContent = coins;
+            document.getElementById('score').textContent = score;
+        }
+
+        function drawPlayer() {
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+            
+            // Tana
+            ctx.fillStyle = player.color;
+            ctx.shadowColor = player.color;
+            ctx.shadowBlur = 20;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            // Ko'zlar
+            ctx.fillStyle = '#00ffff';
+            ctx.fillRect(player.x + 8, player.y + 10, 5, 5);
+            ctx.fillRect(player.x + 17, player.y + 10, 5, 5);
+            
+            // Quloqlar
+            ctx.fillStyle = '#ff00ff';
+            ctx.fillRect(player.x + 5, player.y - 8, 6, 10);
+            ctx.fillRect(player.x + 19, player.y - 8, 6, 10);
+            
+            ctx.restore();
+        }
+
+        function drawPlatforms() {
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+            
+            platforms.forEach(platform => {
+                const gradient = ctx.createLinearGradient(platform.x, platform.y, platform.x + platform.width, platform.y + platform.height);
+                gradient.addColorStop(0, '#00ffff');
+                gradient.addColorStop(1, '#ff00ff');
+                
+                ctx.fillStyle = gradient;
+                ctx.shadowColor = '#00ffff';
+                ctx.shadowBlur = 15;
+                ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+                
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(platform.x, platform.y, platform.width, platform.height);
+            });
+            
+            ctx.restore();
+        }
+
+        function drawCoins() {
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+            
+            coinsArray.forEach(coin => {
+                if (!coin.collected) {
+                    ctx.fillStyle = '#ffff00';
+                    ctx.shadowColor = '#ffff00';
+                    ctx.shadowBlur = 20;
+                    ctx.beginPath();
+                    ctx.arc(coin.x, coin.y, 10, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(coin.x, coin.y, 10, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            });
+            
+            ctx.restore();
+        }
+
+        function drawStars() {
+            ctx.fillStyle = '#ffffff';
+            stars.forEach(star => {
+                const parallaxX = star.x - cameraX * star.speed;
+                ctx.fillRect(parallaxX % canvas.width, star.y, star.size, star.size);
+            });
+        }
+
+        function updatePlayer() {
+            // Gorizontal harakat
+            if (keys['ArrowLeft']) {
+                player.velocityX = -player.speed;
+            } else if (keys['ArrowRight']) {
+                player.velocityX = player.speed;
+            } else {
+                player.velocityX = 0;
+            }
+
+            player.x += player.velocityX;
+
+            // Gravitatsiya
+            player.velocityY += 0.8;
+            player.y += player.velocityY;
+
+            // Platformalar bilan to'qnashuv
+            player.grounded = false;
+            platforms.forEach(platform => {
+                if (player.x < platform.x + platform.width &&
+                    player.x + player.width > platform.x &&
+                    player.y + player.height >= platform.y &&
+                    player.y + player.height <= platform.y + platform.height &&
+                    player.velocityY >= 0) {
+                    
+                    player.y = platform.y - player.height;
+                    player.velocityY = 0;
+                    player.grounded = true;
+
+                    if (platform.moving) {
+                        player.x += platform.speed * platform.direction;
+                    }
+                }
+            });
+
+            // Harakatlanuvchi platformalar
+            platforms.forEach(platform => {
+                if (platform.moving) {
+                    platform.x += platform.speed * platform.direction;
+                    
+                    if (platform.x <= platform.minX || platform.x >= platform.maxX) {
+                        platform.direction *= -1;
+                    }
+                }
+            });
+
+            // Tangalar yig'ish
+            coinsArray.forEach(coin => {
+                if (!coin.collected) {
+                    const dist = Math.hypot(player.x + player.width/2 - coin.x, player.y + player.height/2 - coin.y);
+                    if (dist < 25) {
+                        coin.collected = true;
+                        coins++;
+                        score += 100;
+                        playCoinSound();
+                        updateHUD();
+                    }
+                }
+            });
+
+            // Ball uchun masofa
+            if (player.velocityX !== 0) {
+                score += 1;
+                if (score % 10 === 0) updateHUD();
+            }
+
+            // Kamera harakati
+            const targetCameraX = player.x - canvas.width / 3;
+            cameraX += (targetCameraX - cameraX) * 0.1;
+
+            // O'lim (yerga tushish)
+            if (player.y > canvas.height) {
+                gameOver();
+            }
+
+            // Orqaga qaytish oldini olish
+            if (player.x < cameraX) {
+                player.x = cameraX;
+            }
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawStars();
+            drawPlatforms();
+            drawCoins();
+            drawPlayer();
+            
+            updatePlayer();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        updateHUD();
+    </script>
+</body>
+</html>
